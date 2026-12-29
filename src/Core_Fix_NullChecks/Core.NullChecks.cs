@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -125,22 +126,57 @@ namespace IllusionFixes
                 return null;
             }
 
+            private static bool HasInvalidParticles(List<DynamicBone.Particle> particles)
+            {
+                if (particles == null)
+                    return true;
+
+                for (var i = 0; i < particles.Count; i++)
+                {
+                    var p = particles[i];
+                    if (p == null)
+                        return true;
+
+                    if (i == 0)
+                    {
+                        if (p.m_Transform == null || p.m_ParentIndex >= 0)
+                            return true;
+                    }
+                    else
+                    {
+                        if (p.m_ParentIndex < 0 || p.m_ParentIndex >= particles.Count || p.m_ParentIndex == i)
+                            return true;
+
+                        var parent = particles[p.m_ParentIndex];
+                        if (parent == null || parent.m_Transform == null)
+                            return true;
+
+                        if (p.m_Transform == null && !ReferenceEquals(p.m_Transform, null))
+                            return true;
+                    }
+                }
+
+                return false;
+            }
+
             [HarmonyFinalizer, HarmonyPatch(typeof(DynamicBone), nameof(DynamicBone.UpdateDynamicBones))]
             internal static Exception ParticlesCrashCatcher2(Exception __exception, DynamicBone __instance)
             {
                 if (__exception != null)
                 {
-                    if (__exception is NullReferenceException && __instance.m_Particles.Any(x => x.m_Transform == null))
+                    if ((__exception is NullReferenceException || __exception is MissingReferenceException || __exception is ArgumentOutOfRangeException) && HasInvalidParticles(__instance.m_Particles))
                     {
                         if (__instance.m_Root != null)
                         {
                             Logger.LogWarning("Attempting to fix invalid DynamicBone particles!");
+                            if (__instance.m_Particles == null)
+                                __instance.m_Particles = new List<DynamicBone.Particle>();
                             __instance.SetupParticles();
-                            __instance.m_Particles.RemoveAll(x => x.m_Transform == null);
                         }
                         else
                         {
                             Logger.LogWarning("Invalid DynamicBone particles caused a crash, but m_Root is null so they can't be fixed.");
+                            __instance.m_Particles?.Clear();
                         }
                     }
                     else
